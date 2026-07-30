@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<title>ロゴ ベクター化ツール</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: "Hiragino Sans", "Helvetica Neue", sans-serif;
+    display: flex; height: 100vh; overflow: hidden;
+    background: #1e1e1e; color: #ddd; font-size: 13px;
+  }
+  #sidebar {
+    width: 300px; min-width: 300px; padding: 14px; overflow-y: auto;
+    background: #252526; border-right: 1px solid #3c3c3c;
+  }
+  h1 { font-size: 15px; margin-bottom: 12px; color: #fff; }
+  h2 { font-size: 12px; margin: 14px 0 6px; color: #9cdcfe; font-weight: 600; }
+  .param { margin-bottom: 8px; }
+  .param label { display: flex; justify-content: space-between; margin-bottom: 2px; }
+  .param .val { color: #ce9178; font-variant-numeric: tabular-nums; }
+  input[type=range] { width: 100%; }
+  .layer { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; cursor: pointer; }
+  .swatch { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
+  #stats { background: #1b1b1c; border-radius: 6px; padding: 8px; line-height: 1.7; margin-top: 8px; }
+  #stats b { color: #ce9178; }
+  #islandWarn { color: #ff6b60; font-weight: 600; }
+  button {
+    width: 100%; padding: 8px; margin-top: 10px; border: none; border-radius: 6px;
+    background: #0e639c; color: #fff; font-size: 13px; cursor: pointer;
+  }
+  button:hover { background: #1177bb; }
+  button.secondary { background: #3a3d41; }
+  button.secondary:hover { background: #45484d; }
+  .row { display: flex; gap: 8px; align-items: center; }
+  .row input[type=number] { width: 70px; background: #3c3c3c; color: #ddd; border: 1px solid #555; border-radius: 4px; padding: 3px 6px; }
+  #canvasWrap { flex: 1; position: relative; }
+  canvas { position: absolute; inset: 0; cursor: grab; }
+  canvas.panning { cursor: grabbing; }
+  .hint { color: #777; font-size: 11px; margin-top: 4px; line-height: 1.5; }
+  #dirsList { color: #b5cea8; }
+  input[type=file] { display: none; }
+</style>
+</head>
+<body>
+<div id="sidebar">
+  <h1>ロゴ ベクター化ツール</h1>
+
+  <h2>前処理</h2>
+  <div class="param">
+    <label>二値化しきい値 <span class="val" id="v_thresh"></span></label>
+    <input type="range" id="p_thresh" min="1" max="254" step="1">
+  </div>
+  <div class="param">
+    <label>ゴミ除去 面積(px) <span class="val" id="v_speck"></span></label>
+    <input type="range" id="p_speck" min="0" max="200" step="1" value="20">
+  </div>
+
+  <h2>直線化</h2>
+  <div class="param">
+    <label>単純化 ε(px) <span class="val" id="v_eps"></span></label>
+    <input type="range" id="p_eps" min="0.5" max="8" step="0.1" value="2">
+  </div>
+  <div class="param">
+    <label>平行化許容(°) <span class="val" id="v_par"></span></label>
+    <input type="range" id="p_par" min="0" max="10" step="0.5" value="3">
+  </div>
+  <div class="param">
+    <label>水平スナップ許容(°) <span class="val" id="v_horiz"></span></label>
+    <input type="range" id="p_horiz" min="0" max="10" step="0.5" value="4">
+  </div>
+  <div class="param">
+    <label>最小エッジ長(px) <span class="val" id="v_minlen"></span></label>
+    <input type="range" id="p_minlen" min="0" max="20" step="0.5" value="5">
+  </div>
+
+  <h2>角丸</h2>
+  <div class="param">
+    <label>半径(px) <span class="val" id="v_radius"></span></label>
+    <input type="range" id="p_radius" min="0" max="15" step="0.1" value="2.5">
+  </div>
+
+  <h2>レイヤー</h2>
+  <label class="layer"><input type="checkbox" id="l_image" checked><span class="swatch" style="background:#888"></span>元画像</label>
+  <label class="layer"><input type="checkbox" id="l_raw"><span class="swatch" style="background:#666"></span>生輪郭</label>
+  <label class="layer"><input type="checkbox" id="l_poly" checked><span class="swatch" style="background:#4ec9b0"></span>直線化ポリゴン + 頂点</label>
+  <label class="layer"><input type="checkbox" id="l_ext" checked><span class="swatch" style="background:#3794ff"></span>延長直線 (色=平行グループ / 橙=固有角度)</label>
+  <label class="layer"><input type="checkbox" id="l_fill"><span class="swatch" style="background:#111;border:1px solid #555"></span>角丸 塗りプレビュー</label>
+  <label class="layer"><input type="checkbox" id="l_island" checked><span class="swatch" style="background:#ff453a"></span>アイランド警告 (要ブリッジ)</label>
+
+  <h2>出力</h2>
+  <div class="row param">
+    <label for="p_widthmm">幅</label>
+    <input type="number" id="p_widthmm" value="180" min="10" max="1000"> mm
+  </div>
+  <label class="layer"><input type="checkbox" id="p_mirror">左右反転して出力 (版の向き用)</label>
+  <div class="hint" id="mmInfo"></div>
+  <button id="btnSVG">SVG をダウンロード</button>
+  <button class="secondary" id="btnOpen">別の画像を開く…</button>
+  <input type="file" id="fileInput" accept="image/*">
+
+  <div id="stats"></div>
+  <div class="hint">ホイール: ズーム / ドラッグ: 移動 / ダブルクリック: 全体表示</div>
+</div>
+<div id="canvasWrap"><canvas id="canvas"></canvas></div>
+
+<script src="pipeline.js"></script>
+<script src="logo-data.js"></script>
+<script>
+'use strict';
+const P = window.Pipeline;
+const $ = id => document.getElementById(id);
+const canvas = $('canvas');
+const ctx = canvas.getContext('2d');
+
+// ---------- 状態 ----------
+const state = {
+  img: null, imgW: 0, imgH: 0, gray: null,
+  bin: null, rawLoops: null, simplified: null,
+  straight: null, dirs: [], paths: null,
+  view: { scale: 1, tx: 0, ty: 0 },
+};
+
+const params = {
+  thresh: 128, speck: 20, eps: 2, par: 3, horiz: 4, minlen: 5, radius: 2.5,
+};
+const RAD = Math.PI / 180;
+
+// ---------- パイプライン (段階キャッシュ) ----------
+// stage A: thresh/speck → bin, rawLoops
+// stage B: eps → simplified
+// stage C: snap/minlen → straight, dirs
+// stage D: radius → paths
+
+function stageA() {
+  const { gray, imgW: w, imgH: h } = state;
+  state.bin = P.despeckle(P.binarize(gray, w, h, params.thresh), w, h, params.speck);
+  state.rawLoops = P.traceLoops(state.bin, w, h);
+}
+function stageB() {
+  state.simplified = state.rawLoops.map(l => ({ ...l, pts: P.simplifyLoop(l.pts, params.eps) }));
+}
+function stageC() {
+  const r = P.straighten(state.simplified, {
+    parallelTolDeg: params.par, horizTolDeg: params.horiz, minLen: params.minlen,
+  });
+  state.straight = r.loops;
+  state.clusters = r.clusters;
+}
+function stageD() {
+  state.paths = P.buildPaths(state.straight, params.radius);
+}
+
+let pending = null;
+function recompute(fromStage) {
+  if (pending) { pending.from = Math.min(pending.from, fromStage); return; }
+  pending = { from: fromStage };
+  setTimeout(() => {
+    const from = pending.from; pending = null;
+    if (!state.gray) return;
+    const t0 = performance.now();
+    if (from <= 0) stageA();
+    if (from <= 1) stageB();
+    if (from <= 2) stageC();
+    if (from <= 3) stageD();
+    updateStats(performance.now() - t0);
+    draw();
+  }, 60);
+}
+
+// ---------- 描画 ----------
+function resize() {
+  const wrap = $('canvasWrap');
+  const dpr = window.devicePixelRatio || 1;
+  canvas.width = wrap.clientWidth * dpr;
+  canvas.height = wrap.clientHeight * dpr;
+  canvas.style.width = wrap.clientWidth + 'px';
+  canvas.style.height = wrap.clientHeight + 'px';
+  draw();
+}
+
+function fitView() {
+  const wrap = $('canvasWrap');
+  const s = Math.min(wrap.clientWidth / state.imgW, wrap.clientHeight / state.imgH) * 0.94;
+  state.view.scale = s;
+  state.view.tx = (wrap.clientWidth - state.imgW * s) / 2;
+  state.view.ty = (wrap.clientHeight - state.imgH * s) / 2;
+}
+
+function draw() {
+  if (!state.img) return;
+  const dpr = window.devicePixelRatio || 1;
+  const { scale, tx, ty } = state.view;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = '#1e1e1e';
+  ctx.fillRect(0, 0, canvas.width / dpr, canvas.height / dpr);
+  ctx.setTransform(dpr * scale, 0, 0, dpr * scale, dpr * tx, dpr * ty);
+
+  // 元画像
+  if ($('l_image').checked) {
+    ctx.globalAlpha = $('l_fill').checked ? 0.15 : 0.3;
+    ctx.drawImage(state.img, 0, 0);
+    ctx.globalAlpha = 1;
+  }
+  // 生輪郭
+  if ($('l_raw').checked && state.rawLoops) {
+    ctx.strokeStyle = 'rgba(160,160,160,0.8)';
+    ctx.lineWidth = 1 / scale;
+    for (const loop of state.rawLoops) strokeLoop(loop.pts);
+  }
+  // 延長直線
+  if ($('l_ext').checked && state.straight) {
+    ctx.lineWidth = 1 / scale;
+    const R = Math.max(state.imgW, state.imgH) * 2;
+    for (const sl of state.straight) {
+      for (const L of sl.lines) {
+        ctx.strokeStyle = L.clusterSize > 1
+          ? `hsla(${(L.theta / RAD * 2 + 200) % 360}, 85%, 62%, 0.35)`
+          : 'rgba(255,140,0,0.6)';
+        const dx = Math.cos(L.theta), dy = Math.sin(L.theta);
+        ctx.beginPath();
+        ctx.moveTo(L.px - dx * R, L.py - dy * R);
+        ctx.lineTo(L.px + dx * R, L.py + dy * R);
+        ctx.stroke();
+      }
+    }
+  }
+  // 角丸塗り
+  if ($('l_fill').checked && state.paths) {
+    ctx.fillStyle = 'rgba(20,20,20,0.92)';
+    const path = new Path2D(state.paths.map(p => p.d).join(' '));
+    ctx.fill(path, 'evenodd');
+  }
+  // アイランド警告 (穴ループ = ステンシルで脱落する部分)
+  if ($('l_island').checked && state.straight) {
+    ctx.fillStyle = 'rgba(255,69,58,0.30)';
+    ctx.strokeStyle = 'rgba(255,69,58,0.9)';
+    ctx.lineWidth = 1.5 / scale;
+    for (const sl of state.straight) {
+      if (!sl.isHole) continue;
+      ctx.beginPath();
+      polyPath(sl.verts);
+      ctx.fill();
+      ctx.stroke();
+    }
+  }
+  // 直線化ポリゴン + 頂点
+  if ($('l_poly').checked && state.straight) {
+    ctx.strokeStyle = '#4ec9b0';
+    ctx.lineWidth = 1.2 / scale;
+    for (const sl of state.straight) { ctx.beginPath(); polyPath(sl.verts); ctx.stroke(); }
+    ctx.fillStyle = '#e8f28c';
+    const r = 2.5 / scale;
+    for (const sl of state.straight) {
+      for (const v of sl.verts) {
+        ctx.beginPath(); ctx.arc(v[0], v[1], r, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+  }
+}
+
+function polyPath(pts) {
+  ctx.moveTo(pts[0][0], pts[0][1]);
+  for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+  ctx.closePath();
+}
+function strokeLoop(pts) { ctx.beginPath(); polyPath(pts); ctx.stroke(); }
+
+// ---------- 統計 ----------
+function updateStats(ms) {
+  const s = state.straight || [];
+  const nLines = s.reduce((a, l) => a + l.lines.length, 0);
+  const nSnap = s.reduce((a, l) => a + l.lines.filter(x => x.snapped).length, 0);
+  const islands = s.filter(l => l.isHole).length;
+  const mmPerPx = ($('p_widthmm').valueAsNumber || 180) / state.imgW;
+  const cl = state.clusters || [];
+  const multi = cl.filter(c => c.count > 1);
+  const singles = cl.length - multi.length;
+  const clStr = multi.slice(0, 6).map(c =>
+    `${c.angle.toFixed(1)}°×${c.count}${c.horizontal ? '<b>H</b>' : ''}`).join(', ');
+  $('stats').innerHTML =
+    `ループ: <b>${s.length}</b> / 直線: <b>${nLines}</b> (平行化済 ${nSnap})<br>` +
+    `平行グループ: <span id="dirsList">${clStr}</span><br>` +
+    `固有角度 (維持): <b>${singles}</b> 本<br>` +
+    (islands ? `<span id="islandWarn">⚠ アイランド ${islands} 箇所</span> — 型にすると脱落する閉領域。CAD でブリッジ追加が必要<br>` : 'アイランドなし<br>') +
+    `処理時間: ${ms.toFixed(0)} ms`;
+  $('mmInfo').textContent =
+    `1px = ${mmPerPx.toFixed(3)} mm / 角丸半径 ≈ ${(params.radius * mmPerPx).toFixed(2)} mm / ` +
+    `最小エッジ ≈ ${(params.minlen * mmPerPx).toFixed(2)} mm`;
+}
+
+// ---------- パラメータUI ----------
+const paramDefs = [
+  ['thresh', 'p_thresh', 'v_thresh', 0, v => v.toFixed(0)],
+  ['speck',  'p_speck',  'v_speck',  0, v => v.toFixed(0)],
+  ['eps',    'p_eps',    'v_eps',    1, v => v.toFixed(1)],
+  ['par',    'p_par',    'v_par',    2, v => v.toFixed(1)],
+  ['horiz',  'p_horiz',  'v_horiz',  2, v => v.toFixed(1)],
+  ['minlen', 'p_minlen', 'v_minlen', 2, v => v.toFixed(1)],
+  ['radius', 'p_radius', 'v_radius', 3, v => v.toFixed(1)],
+];
+for (const [key, pid, vid, stage, fmt] of paramDefs) {
+  const el = $(pid);
+  const show = () => { $(vid).textContent = fmt(params[key]); };
+  el.value = params[key]; show();
+  el.addEventListener('input', () => {
+    params[key] = el.valueAsNumber; show();
+    recompute(stage);
+  });
+}
+for (const id of ['l_image', 'l_raw', 'l_poly', 'l_ext', 'l_fill', 'l_island']) {
+  $(id).addEventListener('change', draw);
+}
+$('p_widthmm').addEventListener('input', () => updateStats(0));
+
+// ---------- ズーム/パン ----------
+canvas.addEventListener('wheel', e => {
+  e.preventDefault();
+  const f = Math.exp(-e.deltaY * 0.0015);
+  const v = state.view;
+  const mx = e.offsetX, my = e.offsetY;
+  v.tx = mx - (mx - v.tx) * f;
+  v.ty = my - (my - v.ty) * f;
+  v.scale *= f;
+  draw();
+}, { passive: false });
+
+let panning = null;
+canvas.addEventListener('mousedown', e => {
+  panning = { x: e.clientX, y: e.clientY, tx: state.view.tx, ty: state.view.ty };
+  canvas.classList.add('panning');
+});
+window.addEventListener('mousemove', e => {
+  if (!panning) return;
+  state.view.tx = panning.tx + e.clientX - panning.x;
+  state.view.ty = panning.ty + e.clientY - panning.y;
+  draw();
+});
+window.addEventListener('mouseup', () => { panning = null; canvas.classList.remove('panning'); });
+canvas.addEventListener('dblclick', () => { fitView(); draw(); });
+
+// ---------- SVG出力 ----------
+$('btnSVG').addEventListener('click', () => {
+  if (!state.paths) return;
+  const svg = P.buildSVG(state.paths, state.imgW, state.imgH, {
+    widthMM: $('p_widthmm').valueAsNumber || 180,
+    mirror: $('p_mirror').checked,
+  });
+  const blob = new Blob([svg], { type: 'image/svg+xml' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'logo_clean.svg';
+  a.click();
+  URL.revokeObjectURL(a.href);
+});
+
+// ---------- 画像読み込み ----------
+function loadImage(url) {
+  const img = new Image();
+  img.onload = () => {
+    state.img = img;
+    state.imgW = img.naturalWidth;
+    state.imgH = img.naturalHeight;
+    const c = document.createElement('canvas');
+    c.width = state.imgW; c.height = state.imgH;
+    const cctx = c.getContext('2d', { willReadFrequently: true });
+    cctx.fillStyle = '#fff';
+    cctx.fillRect(0, 0, c.width, c.height); // 透過PNG対策: 白背景
+    cctx.drawImage(img, 0, 0);
+    const data = cctx.getImageData(0, 0, c.width, c.height).data;
+    const gray = new Uint8Array(state.imgW * state.imgH);
+    for (let i = 0; i < gray.length; i++) {
+      gray[i] = (data[i * 4] * 77 + data[i * 4 + 1] * 151 + data[i * 4 + 2] * 28) >> 8;
+    }
+    state.gray = gray;
+    params.thresh = P.otsuThreshold(gray);
+    $('p_thresh').value = params.thresh;
+    $('v_thresh').textContent = params.thresh;
+    fitView();
+    recompute(0);
+  };
+  img.src = url;
+}
+
+$('btnOpen').addEventListener('click', () => $('fileInput').click());
+$('fileInput').addEventListener('change', e => {
+  const f = e.target.files[0];
+  if (f) loadImage(URL.createObjectURL(f));
+});
+
+window.addEventListener('resize', resize);
+resize();
+loadImage(window.DEFAULT_IMAGE_URL);
+</script>
+</body>
+</html>
