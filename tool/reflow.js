@@ -10,6 +10,8 @@
 //   u = x + slant * y
 // で測る。u はシアーした「縦線に沿った軸」での位置で、これで詰めると
 // 元デザインの字間のリズムがそのまま保たれる。slant は長い辺から自動推定。
+//
+// 縦位置は下端揃え + 字面の低い行を下端固定で縦に伸ばして上端も揃える (--no-stretch で無効)。
 
 const fs = require('fs');
 const { arcPoints, rasterizeAA, encodePNG } = require('./raster.js');
@@ -109,6 +111,29 @@ function translate(subs, dx, dy) {
   for (const sub of subs) for (const s of sub) if (s.p) { s.p[0] += dx; s.p[1] += dy; }
 }
 
+// 行を縦に s 倍する (yBase を固定)。単純な縦拡大だと傾いた縦線の角度が寝てしまうので、
+// x 方向のシアーで補正して slant を保つ:
+//   y' = yBase + s(y - yBase)
+//   x' = x + slant(1 - s)(y - yBase)
+// フィレット円弧は半径を弦長比でスケールする (2.5px 程度なので円のままで十分)。
+function stretchY(subs, yBase, s, slant) {
+  const T = ([x, y]) => [x + slant * (1 - s) * (y - yBase), yBase + s * (y - yBase)];
+  for (const sub of subs) {
+    let prevOld = null, prevNew = null;
+    for (const seg of sub) {
+      if (!seg.p) continue;
+      const oldP = seg.p, newP = T(oldP);
+      if (seg.c === 'A' && prevOld) {
+        const d0 = Math.hypot(oldP[0] - prevOld[0], oldP[1] - prevOld[1]);
+        const d1 = Math.hypot(newP[0] - prevNew[0], newP[1] - prevNew[1]);
+        if (d0 > 1e-9) { seg.a[0] *= d1 / d0; seg.a[1] *= d1 / d0; }
+      }
+      seg.p = newP;
+      prevOld = oldP; prevNew = newP;
+    }
+  }
+}
+
 // 確認用ラスタライズ。円弧は折れ線に展開する。
 function toLoops(subs, scale) {
   return subs.map(sub => {
@@ -124,7 +149,7 @@ function toLoops(subs, scale) {
 // ---------- 引数 ----------
 const opts = {
   out: 'logo_clean_h.svg', gap: 40, align: 'bottom', render: null, renderScale: 2,
-  slant: null, margin: 85, rowgap: 20, minedge: 60, order: null,
+  slant: null, margin: 85, rowgap: 20, minedge: 60, order: null, stretch: true,
 };
 const pos = [];
 for (let i = 2; i < process.argv.length; i++) {
@@ -138,12 +163,13 @@ for (let i = 2; i < process.argv.length; i++) {
   else if (a === '--margin') opts.margin = parseFloat(process.argv[++i]);
   else if (a === '--rowgap') opts.rowgap = parseFloat(process.argv[++i]);
   else if (a === '--order') opts.order = process.argv[++i].split(',').map(Number);
+  else if (a === '--no-stretch') opts.stretch = false;
   else if (a.startsWith('--')) throw new Error(`不明なオプション: ${a}`);
   else pos.push(a);
 }
 if (!pos.length) {
   console.error('使い方: node tool/reflow.js <入力SVG> [--out o.svg] [--render p.png]\n'
-    + '        [--gap 40] [--align bottom|top|center] [--slant 0.8] [--margin 85]');
+    + '        [--gap 40] [--align bottom|top|center] [--no-stretch] [--slant 0.8] [--margin 85]');
   process.exit(1);
 }
 
@@ -162,6 +188,18 @@ if (!subs.length) throw new Error('path が見つかりません');
 const slant = opts.slant != null ? opts.slant : detectSlant(subs, opts.minedge);
 let rows = splitRows(subs, opts.rowgap);
 if (opts.order) rows = opts.order.map(i => rows[i]);
+
+// 上端も揃える: 字面の低い行を下端固定で縦に伸ばし、一番背の高い行に合わせる
+const stretched = [];
+if (opts.stretch) {
+  const hs = rows.map(r => { const b = bbox(r); return b.y1 - b.y0; });
+  const hMax = Math.max(...hs);
+  rows.forEach((row, i) => {
+    const s = hMax / hs[i];
+    stretched.push(s);
+    if (Math.abs(s - 1) > 1e-6) stretchY(row, bbox(row).y1, s, slant);
+  });
+}
 
 // 各行のベースライン合わせ (基準は先頭行)
 const boxes = rows.map(r => bbox(r));
@@ -205,5 +243,6 @@ if (opts.render) {
 
 console.log(`入力: ${pos[0]}  viewBox ${vbw}x${vbh} (${wmm}mm幅)`);
 console.log(`シアー slant=${slant.toFixed(3)}  行数=${rows.length}  各行のループ数=${rows.map(r => r.length).join(',')}`);
-console.log(`字間 gap=${opts.gap} (u単位) / align=${opts.align}`);
+console.log(`字間 gap=${opts.gap} (u単位) / align=${opts.align}`
+  + (opts.stretch ? ` / 縦伸ばし ${stretched.map(s => s.toFixed(3)).join(', ')}` : ''));
 console.log(`出力: ${opts.out}  ${W}x${H} = ${(W / unitsPerMM).toFixed(1)}x${(H / unitsPerMM).toFixed(1)}mm`);
