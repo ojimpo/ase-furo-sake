@@ -1,4 +1,4 @@
-# 汗、風呂、酒。ロゴ ベクター化
+# 汗、風呂、酒 ロゴ ベクター化
 
 AI生成ロゴ画像を、3Dプリントのシルクスクリーン型用に
 「直線＋角丸だけ」のクリーンなSVGへ変換するプロジェクト。
@@ -62,7 +62,6 @@ CLI(ベクター直読み)と結果が微妙に違う。確定結果は常にCLI
   下端揃え＋上端合わせの縦伸ばし（デフォルトON、`--no-stretch`で無効）。
   縦伸ばしは傾きを保つため x シアーで補正する: `x' = x + slant(1-s)(y-yBase)`
   `--layout stack` で横一列にせず縦伸ばしだけかける（改行版用）
-  `node tool/reflow.js logo_clean.svg --out logo_clean_h.svg --render tool/out/preview_h.png`
   注意: convert.js のSVGパーサは円弧(A)未対応なので、logo_clean.svg を convert.js に
   再入力することはできない。reflow.js は M/L/A/Z を独自にパースしている
 - `tool/weight.js` — 水平ストロークの太さ揃え。クリーンSVGから直線＋頂点の構造を復元し、
@@ -76,7 +75,7 @@ CLI(ベクター直読み)と結果が微妙に違う。確定結果は常にCLI
 - `tool/index.html` — ブラウザ版プレビューツール（`open tool/index.html` で開く。サーバー不要）
   線分を延長直線で表示（同色=平行グループ、橙=固有角度として維持）
 - `tool/logo.png` — .ai から抽出した元画像（1122x1402）
-- `logo_clean.svg` — 現在の変換結果
+- `logo_clean.svg` — 変換結果（素の状態）/ `logo_clean_v.svg` 改行版 / `logo_clean_h.svg` 横一列版
 
 ## 主要パラメータ（convert.js / ブラウザ版スライダー共通）
 
