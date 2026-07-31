@@ -56,10 +56,15 @@ node tool/convert.js logo_trace_v1.svg \
   --render tool/out/preview.png \
   --diff tool/out/diff.png
 
-# 3行組みを横一列に組み直す
-node tool/reflow.js logo_clean.svg \
+# 3行組みを横一列に組み直す → 水平ストロークの太さを揃える
+node tool/reflow.js logo_clean.svg --out logo_clean_h.svg
+node tool/weight.js logo_clean_h.svg \
   --out logo_clean_h.svg \
   --render tool/out/preview_h.png
+
+# before / after を1枚に並べて見る
+node tool/compare.js before.svg after.svg --out docs/x.png \
+  --zoom 240,58,460,262 --zoom 1800,58,530,262
 
 # ブラウザで対話調整（延長直線表示・スライダー・SVGダウンロード）
 open tool/index.html
@@ -104,6 +109,34 @@ x' = x + slant(1 - s)(y - yBase)
 
 これで縦線の傾きは 0.800 のまま維持される（`--no-stretch` で下端揃えのみにもできる）。
 
+## 線の太さを揃える
+
+![太さ揃えのbefore/after](docs/weight_before_after.png)
+
+手トレースの段階で、水平ストロークの太さは 36.6〜49.2 とかなりバラついていた。
+「汗」の横線は「酒」の右上より10%太く、「呂」に至っては同じ字の中で
+上バー38.6・下バー46.0と食い違っている。縦伸ばしでさらに9%太ったので、
+`tool/weight.js` で揃えることにした。
+
+クリーンSVG（`M/L/A/Z`）から**「直線＋頂点」の構造を復元する**のがキモ。
+出力パスは「直線L」と「角丸A」の繰り返しなので、各Lがそのまま1本の直線を与える。
+頂点は隣り合う直線の交点として引き直せる。この構造さえ戻せば、
+
+1. 水平な線を上下ペアにして太さを測る（間がインクで、間に別の水平辺がないもの）
+2. 太さを変えたい線は**y座標を動かすだけ**
+3. 頂点を交点で引き直す → 傾いた縦線は 0.800 の角度のまま自動で追従する
+4. `pipeline.js` のフィレットで角丸を付け直す
+
+という素直な操作で済む。復元の忠実性は、太さを変えずに再構築した結果と元SVGの
+ラスタ差分が 302,004px 中 23px であることで確認している。
+
+目標値は**長さで重みづけした中央値**（長い辺ほどその字の太さを強く決めるため）で、
+このロゴでは 41.07。元の手トレースに 40.5〜41.4 のクラスタがあり、
+これが設計上の太さだったと分かる。帯（`--band 33-50`）の外にある
+「酒」の内側の細線(20.7)や読点そのもの(62〜68)は意図的な形なので触らない。
+上端・下端のシルエットに乗っている辺は動かさず反対側を動かすので、
+揃えたばかりの上端・下端も崩れない。
+
 ## ファイル
 
 - `logo_trace_v1.svg` — 手トレースしたソースデータ
@@ -112,7 +145,9 @@ x' = x + slant(1 - s)(y - yBase)
 - `tool/pipeline.js` — 変換アルゴリズム本体（ブラウザ/Node共用）
 - `tool/convert.js` — CLI
 - `tool/reflow.js` — 行組みの組み直し（横一列化）
-- `tool/raster.js` — PNG入出力とラスタライザ（convert / reflow で共用）
+- `tool/weight.js` — 水平ストロークの太さ揃え
+- `tool/compare.js` — before/after の比較画像づくり
+- `tool/raster.js` — PNG入出力とラスタライザ（各ツールで共用）
 - `tool/index.html` — ブラウザ調整ツール
 
 ## 今後

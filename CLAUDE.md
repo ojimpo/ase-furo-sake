@@ -20,8 +20,16 @@ convert.js は **SVG入力対応済み**: パスを直接パースし（M/L/H/V/
 現在の変換結果: ループ21 / 直線156 / アイランド8 / 差分 削れ0.65%・はみ出し0.67%。
 プレビューをユーザーに見せて指摘待ちの段階。
 
-横一列版 `logo_clean_h.svg` も作成済み（`tool/reflow.js`）。3行組みを1行に組み直したもの。
-2392×394 (383.7×63.2mm)。下端揃え＋上端も揃うよう「汗」を縦に9%伸ばしてある（ユーザー指示）。
+横一列版 `logo_clean_h.svg` も作成済み。3行組みを1行に組み直したもの。2392×394 (383.7×63.2mm)。
+生成は2段階（両方ユーザー承認済み）:
+
+```
+node tool/reflow.js logo_clean.svg --out logo_clean_h.svg
+node tool/weight.js logo_clean_h.svg --out logo_clean_h.svg --render tool/out/preview_h.png
+```
+
+- 下端揃え＋上端も揃うよう「汗」を縦に9%伸ばす（reflow）
+- 水平ストロークの太さを 41.07 に統一する（weight）
 
 注意: ブラウザツール(index.html)はラスタ入力のみなので、新SVGを1122幅でレンダリングした
 PNGを `tool/logo.png` / `logo-data.js` に入れてある。ブラウザ版はトレース経由のため
@@ -56,7 +64,7 @@ CLI(ベクター直読み)と結果が微妙に違う。確定結果は常にCLI
   水平線の y を動かして太さを目標値に揃え、頂点を交点で引き直してフィレットし直す。
   帯 `--band 33-50` の外（意図的に細い/太いディテール）は触らない。
   目標は長さ重みつき中央値（この logo では 41.07）。シルエットに乗る辺は動かさない。
-  **提案段階: `logo_clean_h_weighted.svg` として出力済み。採否はユーザー判断待ち**
+  **ユーザー承認済み・適用済み**（2026-07-31）
 - `tool/compare.js` — before/after を1枚のPNGに並べる。`--zoom x,y,w,h` で拡大窓を追加
   （赤タブ=before / 青タブ=after）。指摘→修正のループで結果を見せるのに使う
 - `tool/index.html` — ブラウザ版プレビューツール（`open tool/index.html` で開く。サーバー不要）
