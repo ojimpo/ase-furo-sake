@@ -12,6 +12,9 @@
 // 元デザインの字間のリズムがそのまま保たれる。slant は長い辺から自動推定。
 //
 // 縦位置は下端揃え + 字面の低い行を下端固定で縦に伸ばして上端も揃える (--no-stretch で無効)。
+//
+// --layout stack にすると横一列にはせず、行組みを保ったまま縦伸ばしだけかける。
+// 改行版の字面高さを揃えるのに使う (キャンバスは元のまま)。
 
 const fs = require('fs');
 const { arcPoints, rasterizeAA, encodePNG } = require('./raster.js');
@@ -150,6 +153,7 @@ function toLoops(subs, scale) {
 const opts = {
   out: 'logo_clean_h.svg', gap: 40, align: 'bottom', render: null, renderScale: 2,
   slant: null, margin: 85, rowgap: 20, minedge: 60, order: null, stretch: true,
+  layout: 'row',
 };
 const pos = [];
 for (let i = 2; i < process.argv.length; i++) {
@@ -164,12 +168,14 @@ for (let i = 2; i < process.argv.length; i++) {
   else if (a === '--rowgap') opts.rowgap = parseFloat(process.argv[++i]);
   else if (a === '--order') opts.order = process.argv[++i].split(',').map(Number);
   else if (a === '--no-stretch') opts.stretch = false;
+  else if (a === '--layout') opts.layout = process.argv[++i];
   else if (a.startsWith('--')) throw new Error(`不明なオプション: ${a}`);
   else pos.push(a);
 }
 if (!pos.length) {
   console.error('使い方: node tool/reflow.js <入力SVG> [--out o.svg] [--render p.png]\n'
-    + '        [--gap 40] [--align bottom|top|center] [--no-stretch] [--slant 0.8] [--margin 85]');
+    + '        [--layout row|stack] [--gap 40] [--align bottom|top|center]\n'
+    + '        [--no-stretch] [--slant 0.8] [--margin 85]');
   process.exit(1);
 }
 
@@ -201,29 +207,33 @@ if (opts.stretch) {
   });
 }
 
-// 各行のベースライン合わせ (基準は先頭行)
-const boxes = rows.map(r => bbox(r));
-const base = boxes[0];
-const anchor = b => opts.align === 'top' ? b.y0
-  : opts.align === 'center' ? (b.y0 + b.y1) / 2 : b.y1;
-const baseA = anchor(base);
+let W, H;
+if (opts.layout === 'stack') {
+  // 行組みはそのまま。縦伸ばしだけかけて、キャンバスは元のまま使う
+  W = vbw; H = vbh;
+} else {
+  // 各行のベースライン合わせ (基準は先頭行) → u 軸上で横に詰める
+  const boxes = rows.map(r => bbox(r));
+  const anchor = b => opts.align === 'top' ? b.y0
+    : opts.align === 'center' ? (b.y0 + b.y1) / 2 : b.y1;
+  const baseA = anchor(boxes[0]);
 
-let cursor = null; // 直前の行の u 上の右端
-rows.forEach((row, i) => {
-  const dy = baseA - anchor(boxes[i]);
-  const ur = urange(row, slant);
-  // 平行移動すると u も dx + slant*dy 動く
-  const dx = cursor === null ? 0 : cursor + opts.gap - ur.u0 - slant * dy;
-  translate(row, dx, dy);
-  const after = urange(row, slant);
-  cursor = after.u1;
-});
+  let cursor = null; // 直前の行の u 上の右端
+  rows.forEach((row, i) => {
+    const dy = baseA - anchor(boxes[i]);
+    const ur = urange(row, slant);
+    // 平行移動すると u も dx + slant*dy 動く
+    const dx = cursor === null ? 0 : cursor + opts.gap - ur.u0 - slant * dy;
+    translate(row, dx, dy);
+    cursor = urange(row, slant).u1;
+  });
 
-const b = bbox(subs);
-const m = opts.margin;
-translate(subs, m - b.x0, m - b.y0);
-const W = Math.round((b.x1 - b.x0) + m * 2);
-const H = Math.round((b.y1 - b.y0) + m * 2);
+  const b = bbox(subs);
+  const m = opts.margin;
+  translate(subs, m - b.x0, m - b.y0);
+  W = Math.round((b.x1 - b.x0) + m * 2);
+  H = Math.round((b.y1 - b.y0) + m * 2);
+}
 
 const svg = `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="${(W / unitsPerMM).toFixed(2)}mm" height="${(H / unitsPerMM).toFixed(2)}mm" viewBox="0 0 ${W} ${H}">

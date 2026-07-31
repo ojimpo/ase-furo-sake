@@ -20,15 +20,19 @@ convert.js は **SVG入力対応済み**: パスを直接パースし（M/L/H/V/
 現在の変換結果: ループ21 / 直線156 / アイランド8 / 差分 削れ0.65%・はみ出し0.67%。
 プレビューをユーザーに見せて指摘待ちの段階。
 
-横一列版 `logo_clean_h.svg` も作成済み。3行組みを1行に組み直したもの。2392×394 (383.7×63.2mm)。
-生成は2段階（両方ユーザー承認済み）:
+仕上げ版が2つある（いずれもユーザー承認済み）。`logo_clean.svg` は素の変換結果のままにし、
+そこから組み版して別ファイルにする:
 
 ```
-node tool/reflow.js logo_clean.svg --out logo_clean_h.svg
-node tool/weight.js logo_clean_h.svg --out logo_clean_h.svg --render tool/out/preview_h.png
+# 横一列版 2392x394 (383.7x63.2mm)
+node tool/reflow.js logo_clean.svg --out tool/out/h.svg
+node tool/weight.js tool/out/h.svg --out logo_clean_h.svg --render tool/out/preview_h.png
+# 改行版 1122x1402 (180x224.9mm) — キャンバスは元のまま
+node tool/reflow.js logo_clean.svg --layout stack --out tool/out/v.svg
+node tool/weight.js tool/out/v.svg --out logo_clean_v.svg --render tool/out/preview_v.png
 ```
 
-- 下端揃え＋上端も揃うよう「汗」を縦に9%伸ばす（reflow）
+- 字面高さを揃える: 「汗」を下端固定で縦9%伸ばす（reflow）→ 3行とも 224.3〜224.4
 - 水平ストロークの太さを 41.07 に統一する（weight）
 
 注意: ブラウザツール(index.html)はラスタ入力のみなので、新SVGを1122幅でレンダリングした
@@ -57,13 +61,15 @@ CLI(ベクター直読み)と結果が微妙に違う。確定結果は常にCLI
   字送りはシアーを打ち消した軸 `u = x + slant*y` 上で測る（slantは長い辺から自動推定＝0.8）。
   下端揃え＋上端合わせの縦伸ばし（デフォルトON、`--no-stretch`で無効）。
   縦伸ばしは傾きを保つため x シアーで補正する: `x' = x + slant(1-s)(y-yBase)`
+  `--layout stack` で横一列にせず縦伸ばしだけかける（改行版用）
   `node tool/reflow.js logo_clean.svg --out logo_clean_h.svg --render tool/out/preview_h.png`
   注意: convert.js のSVGパーサは円弧(A)未対応なので、logo_clean.svg を convert.js に
   再入力することはできない。reflow.js は M/L/A/Z を独自にパースしている
 - `tool/weight.js` — 水平ストロークの太さ揃え。クリーンSVGから直線＋頂点の構造を復元し、
   水平線の y を動かして太さを目標値に揃え、頂点を交点で引き直してフィレットし直す。
   帯 `--band 33-50` の外（意図的に細い/太いディテール）は触らない。
-  目標は長さ重みつき中央値（この logo では 41.07）。シルエットに乗る辺は動かさない。
+  目標は長さ重みつき中央値（この logo では 41.07）。外側にインクが無い辺（＝字のシルエット）は
+  動かさず反対側を動かす。このインク判定は1行の範囲に限る（改行版で次の行を誤検出しないため）。
   **ユーザー承認済み・適用済み**（2026-07-31）
 - `tool/compare.js` — before/after を1枚のPNGに並べる。`--zoom x,y,w,h` で拡大窓を追加
   （赤タブ=before / 青タブ=after）。指摘→修正のループで結果を見せるのに使う

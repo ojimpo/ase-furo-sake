@@ -59,6 +59,34 @@ function rebuildVerts(lines) {
 
 const isHoriz = ([a, b]) => Math.abs(b[1] - a[1]) < 0.05;
 
+// x を通る縦のレイに、y より下(dir=+1)/上(dir=-1) に境界があるか。
+// 無ければ、その辺はその方向から見て字の外周 (シルエット) にあたる。
+// band で見る範囲を1行に絞る — 改行版で「隣の行」を下のインクと誤認しないため。
+function hasInkBeyond(verts, x, y, dir, band) {
+  for (const vs of verts) for (let i = 0; i < vs.length; i++) {
+    const [x0, y0] = vs[i], [x1, y1] = vs[(i + 1) % vs.length];
+    if ((x0 <= x) === (x1 <= x)) continue;
+    const yc = y0 + (x - x0) / (x1 - x0) * (y1 - y0);
+    if (yc < band.y0 - 1 || yc > band.y1 + 1) continue;
+    if (dir > 0 ? yc > y + 0.5 : yc < y - 0.5) return true;
+  }
+  return false;
+}
+
+// y方向に途切れる位置で行に分ける
+function splitBands(verts, gapY) {
+  const items = verts.map(vs => ({
+    y0: Math.min(...vs.map(v => v[1])), y1: Math.max(...vs.map(v => v[1])),
+  })).sort((a, b) => a.y0 - b.y0);
+  const bands = [];
+  for (const it of items) {
+    const cur = bands[bands.length - 1];
+    if (!cur || it.y0 > cur.y1 + gapY) bands.push({ y0: it.y0, y1: it.y1 });
+    else { cur.y1 = Math.max(cur.y1, it.y1); cur.y0 = Math.min(cur.y0, it.y0); }
+  }
+  return bands;
+}
+
 // ---------- 水平ストロークの検出 ----------
 // 水平な辺どうしで「上下に向かい合っていて、間がインクで、間に別の水平辺がない」
 // 組み合わせを1本のストロークとみなす。
@@ -98,7 +126,7 @@ function findStrokes(loops, verts, opts) {
 // ---------- 引数 ----------
 const opts = {
   out: null, render: null, renderScale: 2, list: false,
-  target: 'auto', bandMin: 33, bandMax: 50, minOverlap: 25, radius: 2.5, edgeTol: 1.5,
+  target: 'auto', bandMin: 33, bandMax: 50, minOverlap: 25, radius: 2.5, rowgap: 20,
 };
 const pos = [];
 for (let i = 2; i < process.argv.length; i++) {
@@ -128,9 +156,7 @@ const loops = [];
 for (const m of src.matchAll(/<path[^>]*\sd="([^"]+)"/g)) loops.push(...parseLines(m[1]));
 let verts = loops.map(rebuildVerts);
 
-const yTop = Math.min(...verts.flat().map(v => v[1]));
-const yBot = Math.max(...verts.flat().map(v => v[1]));
-
+const bands = splitBands(verts, opts.rowgap);
 const strokes = findStrokes(loops, verts, opts);
 const main = strokes.filter(s => s.t >= opts.bandMin && s.t <= opts.bandMax);
 // 目標値は長さで重みづけした中央値。長い辺ほど「その字の太さ」を強く決めるため。
@@ -159,9 +185,15 @@ const moves = new Map(); // "li:i" → 移動量の候補
 for (const s of main) {
   const delta = target - s.t;
   if (Math.abs(delta) < 0.01) continue;
-  const topFixed = Math.abs(s.top.y - yTop) < opts.edgeTol;
-  const botFixed = Math.abs(s.bot.y - yBot) < opts.edgeTol;
-  const move = botFixed && !topFixed ? { e: s.top, dy: -delta } : { e: s.bot, dy: delta };
+  // その辺より外側にインクが無ければ「字のシルエット」。そこは動かさず反対側を動かす。
+  // 下側がシルエットなら下端揃えが崩れないよう上辺を動かす。それ以外は上辺を残す
+  // (上端揃えと、横線の始まる位置のリズムを保つため)。
+  const xs = [0.25, 0.5, 0.75].map(f => s.x0 + (s.x1 - s.x0) * f);
+  const band = bands.find(b => s.top.y >= b.y0 - 1 && s.bot.y <= b.y1 + 1)
+    || { y0: -Infinity, y1: Infinity };
+  const botOuter = xs.every(x => !hasInkBeyond(verts, x, s.bot.y, +1, band));
+  const topOuter = xs.every(x => !hasInkBeyond(verts, x, s.top.y, -1, band));
+  const move = botOuter && !topOuter ? { e: s.top, dy: -delta } : { e: s.bot, dy: delta };
   const key = `${move.e.li}:${move.e.i}`;
   if (!moves.has(key)) moves.set(key, { e: move.e, dys: [] });
   moves.get(key).dys.push(move.dy);

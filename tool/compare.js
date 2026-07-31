@@ -33,13 +33,14 @@ function parse(file) {
   return { loops, w: vbw, h: vbh };
 }
 
-const opts = { out: 'compare.png', width: 2040, gap: 40, zooms: [] };
+const opts = { out: 'compare.png', width: 2040, gap: 40, zooms: [], side: false };
 const pos = [];
 for (let i = 2; i < process.argv.length; i++) {
   const a = process.argv[i];
   if (a === '--out') opts.out = process.argv[++i];
   else if (a === '--width') opts.width = parseFloat(process.argv[++i]);
   else if (a === '--zoom') opts.zooms.push(process.argv[++i].split(',').map(Number));
+  else if (a === '--side') opts.side = true;
   else if (a.startsWith('--')) throw new Error(`不明なオプション: ${a}`);
   else pos.push(a);
 }
@@ -52,24 +53,29 @@ const docs = pos.map(parse);
 const M = 40, TAB = 26; // 余白と左タブ
 const CW = Math.round(opts.width);
 const inner = CW - M - TAB;
+const cellW = n => (inner - (opts.gap + TAB) * (n - 1)) / n; // n枚横に並べたときの1枚の幅
 
 // 段組みを先に決めて全体の高さを出す
+// 縦長の絵は --side (before/after を左右に並べる) のほうが見やすい
 const rows = [];
-const fullScale = inner / docs[0].w;
-rows.push([{ doc: 0, win: [0, 0, docs[0].w, docs[0].h] }]);
-rows.push([{ doc: 1, win: [0, 0, docs[1].w, docs[1].h] }]);
-const rowH = [Math.round(docs[0].h * fullScale), Math.round(docs[1].h * fullScale)];
-const scales = [fullScale, fullScale];
-if (opts.zooms.length) {
-  // 拡大窓は共通倍率。横に並べて幅に収める
-  const totalW = opts.zooms.reduce((s, z) => s + z[2], 0);
-  const zs = (inner - opts.gap * (opts.zooms.length - 1) - TAB * (opts.zooms.length - 1)) / totalW;
-  for (const d of [0, 1]) {
-    rows.push(opts.zooms.map(z => ({ doc: d, win: z })));
-    rowH.push(Math.round(Math.max(...opts.zooms.map(z => z[3])) * zs));
-    scales.push(zs);
+const full = [[0, 0, docs[0].w, docs[0].h], [0, 0, docs[1].w, docs[1].h]];
+if (opts.side) {
+  const fs = cellW(2) / Math.max(docs[0].w, docs[1].w);
+  rows.push({ cells: [{ doc: 0, win: full[0] }, { doc: 1, win: full[1] }], scale: fs });
+  // 拡大窓は全窓共通倍率にして、窓をまたいでも太さを比べられるようにする
+  const zs = Math.min(...opts.zooms.map(z => cellW(2) / z[2]));
+  for (const z of opts.zooms) rows.push({ cells: [{ doc: 0, win: z }, { doc: 1, win: z }], scale: zs });
+} else {
+  const fs = inner / Math.max(docs[0].w, docs[1].w);
+  rows.push({ cells: [{ doc: 0, win: full[0] }], scale: fs });
+  rows.push({ cells: [{ doc: 1, win: full[1] }], scale: fs });
+  if (opts.zooms.length) {
+    const totalW = opts.zooms.reduce((s, z) => s + z[2], 0);
+    const zs = (inner - (opts.gap + TAB) * (opts.zooms.length - 1)) / totalW;
+    for (const d of [0, 1]) rows.push({ cells: opts.zooms.map(z => ({ doc: d, win: z })), scale: zs });
   }
 }
+const rowH = rows.map(r => Math.round(Math.max(...r.cells.map(c => c.win[3])) * r.scale));
 const CH = rowH.reduce((s, h) => s + h, 0) + opts.gap * (rows.length + 1);
 
 const canvas = new Uint8Array(CW * CH * 3).fill(255);
@@ -95,9 +101,9 @@ function blit(doc, win, scale, dx, dy, tab) {
 let y = opts.gap;
 rows.forEach((row, ri) => {
   let x = M + TAB;
-  for (const cell of row) {
-    blit(docs[cell.doc], cell.win, scales[ri], x, y, cell.doc === 1);
-    x += Math.round(cell.win[2] * scales[ri]) + opts.gap + TAB;
+  for (const cell of row.cells) {
+    blit(docs[cell.doc], cell.win, row.scale, x, y, cell.doc === 1);
+    x += Math.round(cell.win[2] * row.scale) + opts.gap + TAB;
   }
   y += rowH[ri] + opts.gap;
 });

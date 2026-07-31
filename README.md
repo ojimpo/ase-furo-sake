@@ -3,7 +3,7 @@
 「汗、風呂、酒。」ロゴを、3Dプリントするシルクスクリーン版でTシャツに刷るためのプロジェクト。
 ロゴデータのクリーンアップパイプラインと、その調整用ツール一式が入っている。
 
-![変換結果プレビュー](docs/preview.png)
+![改行版](docs/preview_v.png)
 
 ![横一列版](docs/preview_h.png)
 
@@ -56,11 +56,12 @@ node tool/convert.js logo_trace_v1.svg \
   --render tool/out/preview.png \
   --diff tool/out/diff.png
 
-# 3行組みを横一列に組み直す → 水平ストロークの太さを揃える
-node tool/reflow.js logo_clean.svg --out logo_clean_h.svg
-node tool/weight.js logo_clean_h.svg \
-  --out logo_clean_h.svg \
-  --render tool/out/preview_h.png
+# 組み版: 横一列版 (_h) と 改行版 (_v)。どちらも字面高さを揃えてから太さを揃える
+node tool/reflow.js logo_clean.svg --out tool/out/h.svg
+node tool/weight.js tool/out/h.svg --out logo_clean_h.svg --render tool/out/preview_h.png
+
+node tool/reflow.js logo_clean.svg --layout stack --out tool/out/v.svg
+node tool/weight.js tool/out/v.svg --out logo_clean_v.svg --render tool/out/preview_v.png
 
 # before / after を1枚に並べて見る
 node tool/compare.js before.svg after.svg --out docs/x.png \
@@ -109,6 +110,12 @@ x' = x + slant(1 - s)(y - yBase)
 
 これで縦線の傾きは 0.800 のまま維持される（`--no-stretch` で下端揃えのみにもできる）。
 
+字面高さを揃える処理は改行版にも要るので、`--layout stack` で
+「横一列にはせず縦伸ばしだけかける」モードも用意した。これで3行の字面高さが
+224.3 / 224.4 / 224.4 に揃う（行送りは元の270のまま）。
+
+![改行版の高さ揃え before/after](docs/stack_before_after.png)
+
 ## 線の太さを揃える
 
 ![太さ揃えのbefore/after](docs/weight_before_after.png)
@@ -134,14 +141,17 @@ x' = x + slant(1 - s)(y - yBase)
 このロゴでは 41.07。元の手トレースに 40.5〜41.4 のクラスタがあり、
 これが設計上の太さだったと分かる。帯（`--band 33-50`）の外にある
 「酒」の内側の細線(20.7)や読点そのもの(62〜68)は意図的な形なので触らない。
-上端・下端のシルエットに乗っている辺は動かさず反対側を動かすので、
-揃えたばかりの上端・下端も崩れない。
+動かす辺の選び方にもルールがある。ある辺の外側にインクが無ければ、そこは
+**字のシルエット**なので動かさず反対側を動かす。これで揃えたばかりの上端・下端が崩れない。
+このインク判定は**1行の範囲に限って**行う。改行版では真下に次の行があるので、
+そのままだと「下にインクがある＝シルエットではない」と誤判定してしまう。
 
 ## ファイル
 
 - `logo_trace_v1.svg` — 手トレースしたソースデータ
-- `logo_clean.svg` — 変換結果（これを版の型に使う）
-- `logo_clean_h.svg` — 横一列に組み直した版
+- `logo_clean.svg` — 変換結果（手トレースを整えただけの素の状態）
+- `logo_clean_v.svg` — 改行版（字面高さ・線の太さを揃えた仕上げ）
+- `logo_clean_h.svg` — 横一列版（同上）
 - `tool/pipeline.js` — 変換アルゴリズム本体（ブラウザ/Node共用）
 - `tool/convert.js` — CLI
 - `tool/reflow.js` — 行組みの組み直し（横一列化）
