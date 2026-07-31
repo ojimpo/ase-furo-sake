@@ -20,6 +20,9 @@ convert.js は **SVG入力対応済み**: パスを直接パースし（M/L/H/V/
 現在の変換結果: ループ21 / 直線156 / アイランド8 / 差分 削れ0.65%・はみ出し0.67%。
 プレビューをユーザーに見せて指摘待ちの段階。
 
+横一列版 `logo_clean_h.svg` も作成済み（`tool/reflow.js`）。3行組みを字形そのままで
+1行に組み直したもの。2391×394 (383.6×63.2mm)。
+
 注意: ブラウザツール(index.html)はラスタ入力のみなので、新SVGを1122幅でレンダリングした
 PNGを `tool/logo.png` / `logo-data.js` に入れてある。ブラウザ版はトレース経由のため
 CLI(ベクター直読み)と結果が微妙に違う。確定結果は常にCLIのものを使う。
@@ -40,7 +43,13 @@ CLI(ベクター直読み)と結果が微妙に違う。確定結果は常にCLI
 
 - `tool/pipeline.js` — 変換アルゴリズム本体（ブラウザ/Node共用）
   二値化→ゴミ除去→輪郭抽出→Douglas-Peucker→角度クラスタリング→交点再構築→角丸フィレット
-- `tool/convert.js` — CLI。PNGデコーダ/エンコーダ/ラスタライザ内蔵（依存なし、Node単体で動く）
+- `tool/convert.js` — CLI（依存なし、Node単体で動く）
+- `tool/raster.js` — PNGデコーダ/エンコーダ + ラスタライザ。convert.js と reflow.js で共用
+- `tool/reflow.js` — 行組みの組み直し。y方向の途切れで行を検出し、字形はそのままで横一列へ。
+  字送りはシアーを打ち消した軸 `u = x + slant*y` 上で測る（slantは長い辺から自動推定＝0.8）。
+  `node tool/reflow.js logo_clean.svg --out logo_clean_h.svg --render tool/out/preview_h.png`
+  注意: convert.js のSVGパーサは円弧(A)未対応なので、logo_clean.svg を convert.js に
+  再入力することはできない。reflow.js は M/L/A/Z を独自にパースしている
 - `tool/index.html` — ブラウザ版プレビューツール（`open tool/index.html` で開く。サーバー不要）
   線分を延長直線で表示（同色=平行グループ、橙=固有角度として維持）
 - `tool/logo.png` — .ai から抽出した元画像（1122x1402）
