@@ -52,6 +52,13 @@ CLI(ベクター直読み)と結果が微妙に違う。確定結果は常にCLI
   `node tool/reflow.js logo_clean.svg --out logo_clean_h.svg --render tool/out/preview_h.png`
   注意: convert.js のSVGパーサは円弧(A)未対応なので、logo_clean.svg を convert.js に
   再入力することはできない。reflow.js は M/L/A/Z を独自にパースしている
+- `tool/weight.js` — 水平ストロークの太さ揃え。クリーンSVGから直線＋頂点の構造を復元し、
+  水平線の y を動かして太さを目標値に揃え、頂点を交点で引き直してフィレットし直す。
+  帯 `--band 33-50` の外（意図的に細い/太いディテール）は触らない。
+  目標は長さ重みつき中央値（この logo では 41.07）。シルエットに乗る辺は動かさない。
+  **提案段階: `logo_clean_h_weighted.svg` として出力済み。採否はユーザー判断待ち**
+- `tool/compare.js` — before/after を1枚のPNGに並べる。`--zoom x,y,w,h` で拡大窓を追加
+  （赤タブ=before / 青タブ=after）。指摘→修正のループで結果を見せるのに使う
 - `tool/index.html` — ブラウザ版プレビューツール（`open tool/index.html` で開く。サーバー不要）
   線分を延長直線で表示（同色=平行グループ、橙=固有角度として維持）
 - `tool/logo.png` — .ai から抽出した元画像（1122x1402）
